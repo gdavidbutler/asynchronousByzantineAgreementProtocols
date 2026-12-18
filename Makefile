@@ -77,4 +77,7 @@ check: test_bracha87Fig1 test_shadow test_bkr94acs test_acsShadow
 	./test_bkr94acs 4 1 0 6 2 1
 	./test_bkr94acs 6 1 0 6 3 1
 	./test_bkr94acs 4 1 30 9 2 1
+	./test_bkr94acs 4 1 0 6 0 0 5
+	./test_bkr94acs 7 2 0 3 0 0 20
+	./test_bkr94acs 5 1 46 6 0 0 5
 	./test_acsShadow 20000

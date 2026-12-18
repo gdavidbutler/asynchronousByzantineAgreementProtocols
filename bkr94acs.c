@@ -63,7 +63,8 @@ struct bkr94acs {
   unsigned int curK;
   unsigned int curQ;
   unsigned int sweeps;        /* the seat's, since Init */
-  unsigned int patience;
+  unsigned int patience;      /* a round's turn's */
+  unsigned int patience2;     /* Agreement[Q]'s step 2's */
   unsigned int abandon;
   unsigned int onesAt;        /* sweeps at the n-t'th decision of 1 */
   unsigned char n1;
@@ -138,6 +139,7 @@ bkr94acsInit(
  ,unsigned char self
  ,unsigned char maxRounds
  ,unsigned int patience
+ ,unsigned int patience2
  ,unsigned int abandon
  ,unsigned char (*coin)(void *)
  ,void *ctx
@@ -148,7 +150,7 @@ bkr94acsInit(
   unsigned int off;
   unsigned int i;
 
-  if (!a || t > n1 / 3 || self > n1 || (abandon && abandon <= patience) || !coin
+  if (!a || t > n1 / 3 || self > n1 || (abandon && (abandon <= patience || abandon <= patience2)) || !coin
    || !bkr94acsSz(n1, vLen1, maxRounds))
     return (-1);
   /* a BA decides only at a phase's third round: whole phases */
@@ -159,6 +161,7 @@ bkr94acsInit(
   a->ctx = ctx;
   a->sweeps = 0;
   a->patience = patience;
+  a->patience2 = patience2;
   a->abandon = abandon;
   a->onesAt = 0;
   off = ALIGN8(n * sizeof (struct bkr94acsBa));
@@ -203,9 +206,10 @@ bkr94acsOut(
   if (!a)
     return (0);
   /* one call can broadcast at every round of every BA: an entry's
-   * turn chains through the rounds already stored when patience is 0,
-   * and step 2 enters every BA it can in one call; plus a decision per
-   * BA, the instance's own three sends, the subset and abandon */
+   * turn chains through the rounds already stored when a round's
+   * patience is 0, and step 2 enters every BA it can in one call; plus a
+   * decision per BA, the instance's own three sends, the subset and
+   * abandon */
   return (N(a) * (a->maxRounds + 1U) + 8);
 }
 
@@ -731,7 +735,7 @@ acs:
   acsNeeded = 0;
   onesBand = a->ones + t >= n;
   completedBand = a->completed == n;
-  acsPatienceBand = onesBand && a->sweeps - a->onesAt >= a->patience;
+  acsPatienceBand = onesBand && a->sweeps - a->onesAt >= a->patience2;
   haveOutput = (a->flags & F_SUBSET) != 0;
   valuesHeld = 0;
   if (completedBand && !haveOutput) {

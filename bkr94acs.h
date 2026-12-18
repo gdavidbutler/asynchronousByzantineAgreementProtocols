@@ -85,9 +85,14 @@
  * the last one, holding none, completes the pass, and that is what
  * advances the seat's counters.
  *
- * Patience is a wait's: a round's, counted from the round's start and
- * read by the round's turn; and Agreement[Q]'s step 2, counted from the
- * n - t'th decision of 1.  Abandon is the seat's, counted from Init,
+ * Patience is a wait's, and each wait has its own, both counted in the
+ * same sweeps: a round's, counted from the round's start and read by
+ * the round's turn; and Agreement[Q]'s step 2's, counted from the
+ * n - t'th decision of 1.  A round waits for broadcasts of one byte.
+ * Step 2 waits for the players' values, and where the callers send
+ * something beside them and hold its re-sends back for several sweeps,
+ * its patience covers a hold for each re-send it allows and one more
+ * to accept the last.  Abandon is the seat's, counted from Init,
  * and every instance the seat holds stops running with it: after the
  * call that returns ABANDON, a sweep step or an arrival, bkr94acsInput,
  * bkr94acsBroadcast and bkr94acsSweep record nothing and return
@@ -160,7 +165,10 @@
 /* Actions, in struct bkr94acsAct.act. */
 #define BKR94ACS_SEND_INITIAL 0  /* (initial, value) of (ba, self, k) to every
                                   * process that is not a bkr94acsHolder; what
-                                  * the caller sends beside it is its own */
+                                  * the caller sends beside it is its own,
+                                  * and so is how many sweeps it holds a
+                                  * re-send of the two back from a process
+                                  * it has sent them to (README.md, BPR) */
 #define BKR94ACS_SEND_ECHO    1  /* (echo, value) of (ba, q, k) to all;
                                   * from bkr94acsSweep, to each
                                   * bracha87Fig1EchoRecipient of the
@@ -250,10 +258,10 @@ bkr94acsSz(
 
 /*
  * Initialize a seat: n players, t faulty (n > 3t), values of vLen
- * bytes, this player, maxRounds per BA, the two sweep counts (abandon
- * > patience, or 0 for none), the coin and its context, and whether a
- * value's step 1 waits for the caller's BESIDE (non-zero) or not.  0,
- * or -1 with the seat untouched.
+ * bytes, this player, maxRounds per BA, the three sweep counts
+ * (abandon > both patiences, or 0 for none), the coin and its
+ * context, and whether a value's step 1 waits for the caller's BESIDE
+ * (non-zero) or not.  0, or -1 with the seat untouched.
  */
 int
 bkr94acsInit(
@@ -263,7 +271,8 @@ bkr94acsInit(
  ,unsigned char        /* vLen - 1 */
  ,unsigned char        /* self */
  ,unsigned char        /* maxRounds, 1..255, taken up to a multiple of 3 */
- ,unsigned int         /* patience, sweeps */
+ ,unsigned int         /* a round's patience, sweeps */
+ ,unsigned int         /* step 2's patience, sweeps */
  ,unsigned int         /* abandon, sweeps; 0 for none */
  ,unsigned char (*)(void *)  /* coin: answers 0 or 1 */
  ,void *               /* the coin's context */
@@ -274,10 +283,10 @@ bkr94acsInit(
  * Actions one call can return at most: the room the caller gives
  * bkr94acsInput and bkr94acsSweep.  Derived from the seat: a broadcast
  * at every round of every BA, since an entry's turn chains through the
- * rounds already stored when patience is 0 and step 2 enters every BA
- * it can in one call; a decision per BA; the instance's own three
- * sends; the subset; abandon.  n x (maxRounds + 1) + 8.  0 for a null
- * seat.
+ * rounds already stored when a round's patience is 0 and step 2 enters
+ * every BA it can in one call; a decision per BA; the instance's own
+ * three sends; the subset; abandon.  n x (maxRounds + 1) + 8.  0 for a
+ * null seat.
  */
 unsigned int
 bkr94acsOut(
@@ -327,7 +336,7 @@ bkr94acsInput(
  * what this player contributes.  Returns the one action, SEND_INITIAL
  * of (self, self, 0), written to out; the send to all the players,
  * self included by hand-back, is the caller's, as is whatever it sends
- * beside it, and the sweep re-sends both.  0 for a null seat, value or
+ * beside it, and the sweep names both again.  0 for a null seat, value or
  * out, an abandoned seat, or a second call: a player broadcasts once.
  */
 unsigned int
@@ -344,11 +353,11 @@ bkr94acsBroadcast(
  * pass and returns 0.  It feeds no instance, so it carries no re-send,
  * the last instance's having come on the step before; it is the step
  * on which the seat's counters advance and the abandon count can return
- * ABANDON, and what it returns is what the turns the patience now
- * allows fire, their chains among them, so it too can return a ceiling
- * ABANDON.  A caller sweeps by calling until 0.  nout may be 0 on a
- * step that owes nothing.  Returns 0 with nout 0 for a null seat, out
- * or nout, or an abandoned seat.
+ * ABANDON, and what it returns is what the turns a round's patience
+ * and the 0s step 2's now allow fire, their chains among them, so it
+ * too can return a ceiling ABANDON.  A caller sweeps by calling until
+ * 0.  nout may be 0 on a step that owes nothing.  Returns 0 with nout
+ * 0 for a null seat, out or nout, or an abandoned seat.
  */
 int
 bkr94acsSweep(

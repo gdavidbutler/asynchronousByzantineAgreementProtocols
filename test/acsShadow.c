@@ -61,7 +61,7 @@
  * turn fires inside the call at the first count that satisfies it;
  * and a validation is seen only through the turn it enables.
  *
- * Sixteen seeds are scripted scenes before the random ones, built to
+ * Seventeen seeds are scripted scenes before the random ones, built to
  * reach the states a random feed seldom does.  Two stand alone: a
  * (d, v) whose witness is short of more than n/2 by one, which must not
  * be validated; and, at n = 5, t = 1, where n - t is not 2t + 1, three
@@ -92,7 +92,9 @@
  * at n = 5, t = 1, a round-1 tie, where a plain 1 at round 2 from a
  * sender whose round 1 carried 0 must not validate until a late
  * round-1 message makes 1 a majority, when the walk validates it and
- * the round turns.
+ * the round turns.  And one at n = 4, t = 1 for the two patiences:
+ * n - t BAs decided 1 with the rest's Q unknown, where a round's patience
+ * is none and step 2's two sweeps, so the 0 is entered on the second.
  *
  * Every fourth random seed runs the seat with its beside flag set: a
  * value's step 1 on its (initial, v) then waits for the caller's
@@ -108,7 +110,7 @@
  * none makes the instance.
  *
  * usage: test_acsShadow seeds [first]    (seeds first..seeds; the
- *        scenes are seeds 1..16)
+ *        scenes are seeds 1..17)
  */
 
 #include <stdio.h>
@@ -192,7 +194,8 @@ main(
   unsigned long witTie;      /* by a tie */
   unsigned long sweeps;
   unsigned long onesAt;
-  unsigned long patience;
+  unsigned long patience;    /* a round's */
+  unsigned long patience2;   /* step 2's */
   unsigned long abandon;
   unsigned int n;
   unsigned int t;
@@ -306,10 +309,11 @@ main(
     maxRounds = 3 + RND % (MAXR - 2);
     self = RND % n;
     patience = RND % 3;
-    abandon = patience + 1 + RND % 12;
+    patience2 = RND % 3;
+    abandon = (patience > patience2 ? patience : patience2) + 1 + RND % 12;
     CoinValue = RND & 1;
     CoinCalls = 0;
-    scripted = s <= 16;
+    scripted = s <= 17;
     beside = !scripted && s % 4 == 1;
     scriptLen = 0;
 #define PUSH(K, B, Q, KK, F, V) do { if (scriptLen < sizeof (script) / sizeof (script[0])) { \
@@ -327,9 +331,21 @@ main(
       self = 0;
       maxRounds = s == 14 ? 9 : s >= 15 ? 6 : s % 3 == 0 ? 3 : 6;
       patience = s == 3 ? 2 : s == 6 ? 3 : s == 14 ? 1 : 0;
+      patience2 = s == 17 ? 2 : patience;
       abandon = 20;
       CoinValue = 1;
-      if (s == 12) {
+      if (s == 17) {
+        /* three BAs decide 1 and the fourth player's value is not
+         * accepted: a round's patience is none and step 2's two sweeps */
+        for (j = 0; j < 3; ++j) {
+          PUSH(EVQ, j, 0, 0, 0, 0);
+          for (k = 1; k <= 3; ++k)
+            for (x = 0; x < n; ++x)
+              FILL(j, k, x, k == 3 ? 3 : 1);
+        }
+        for (x = 0; x < 400; ++x)
+          PUSH(EVSWEEP, 0, 0, 0, 0, 0);
+      } else if (s == 12) {
         /* a 3i+2 turn on a sample of n - t with two 0s: two is more than
          * half the sample and not more than n/2, so N keeps value_p and
          * does not go to (d, 0) */
@@ -696,7 +712,7 @@ main(
     maxRounds = (maxRounds + 2) / 3 * 3;
     if (!scripted && maxRounds - initRounds && s % 2)
       initRounds = maxRounds - 2;
-    if (bkr94acsInit(a, n - 1, t, VLEN - 1, self, initRounds, patience, abandon, coin, &CoinValue, beside)) {
+    if (bkr94acsInit(a, n - 1, t, VLEN - 1, self, initRounds, patience, patience2, abandon, coin, &CoinValue, beside)) {
       printf("seed %lu: Init refused\n", s);
       goto done;
     }
@@ -1289,7 +1305,7 @@ main(
 
         due1 = ba[j].qKnown && !ba[j].input;
         due0 = !ba[j].qKnown && !ba[j].input && ones + t >= n
-            && onesAt != (unsigned long)-1 && sweeps - onesAt >= patience;
+            && onesAt != (unsigned long)-1 && sweeps - onesAt >= patience2;
         if (sawInitial[j][1] && !consumed[j]) {
           if (!due1 && !due0)
             continue;   /* judged again after the chain, or not due at all */
@@ -1430,7 +1446,7 @@ main(
           FAIL("an entry after the seat abandoned at the ceiling");
         due1 = ba[j].qKnown && !ba[j].input;
         due0 = !ba[j].qKnown && !ba[j].input && ones + t >= n
-            && onesAt != (unsigned long)-1 && sweeps - onesAt >= patience;
+            && onesAt != (unsigned long)-1 && sweeps - onesAt >= patience2;
         if ((due1 || due0) && !abandoned && !(sawAbandon && ceiling))
           FAIL("an entry due and not made");
       }

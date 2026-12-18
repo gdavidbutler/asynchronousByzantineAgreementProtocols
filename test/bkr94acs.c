@@ -77,12 +77,31 @@
  * every lossy run, and the initials, the values and the silence after
  * abandon are asserted as in every lossy run.
  *
- * usage: test_bkr94acs n t loss [maxRounds [starve [coin]]]
+ * With hold = h, every value is sent with something beside it, which
+ * arrives and is lost with its (initial, v); a seat holds the pair's
+ * re-send to another seat back until the h'th sweep after it last sent
+ * it there, as long as a caller waits for a seat's word on a large
+ * message; and the last seat's first (initial, v) is lost to every
+ * other seat.  The others decide 1 in n - 1 BAs holding of the last
+ * seat's value only that seat's echo of it, which none can echo or
+ * accept on.  Step 2's patience covers those holds and a round's does
+ * not, so the (initial, v) sent again is accepted in time: no seat
+ * enters 0 for a seat that is only late.  Every assert above
+ * stands but the two on re-sends without loss, which this replaces:
+ * without loss the sweeps up to the h'th send the last seat's echo of
+ * its own value, unaccepted yet, to every other seat, the h'th its
+ * (initial, v) too, to each of them once, and nothing else; and none
+ * after it sends anything.
+ *
+ * usage: test_bkr94acs n t loss [maxRounds [starve [coin [hold]]]]
  *        (loss in percent; maxRounds defaults to 6, two phases; 3
  *        makes every decision the last round, so the subset must still
  *        come before abandon; starve defaults to 0, else 1..n-2 with t
  *        above 0, and without loss n/2 at n even with maxRounds at
- *        least 4; coin, 0 or 1, is what every seat's coin answers)
+ *        least 4; coin, 0 or 1, is what every seat's coin answers;
+ *        hold defaults to 0, and is given with t above 0, starve 0,
+ *        and below 100 with loss or 200 without, so step 2's
+ *        patience stays below abandon)
  */
 
 #include <stdio.h>
@@ -96,6 +115,9 @@
 #define VLEN 3
 #define PATIENCE 1
 #define ABANDON 400
+/* step 2's: a hold for the re-send and one more for it to be accepted,
+ * and two re-sends more where they can be lost */
+#define PATIENCE2 (hold ? (loss ? 4 : 2) * hold : PATIENCE)
 
 struct msg {
   unsigned char kind;
@@ -143,6 +165,11 @@ main(
   unsigned int qhead;
   unsigned int qtail;
   unsigned int sweeps;
+  unsigned int hold;          /* sweeps a value's (initial, v) is held back from a seat it was sent to */
+  unsigned int *holdLeft;     /* per seat, per recipient: those still to go */
+  unsigned int heldSends;     /* values' (initial, v)s re-sent */
+  unsigned int echoSends;     /* the last seat's echoes of its own value, re-sent */
+  unsigned int otherSends;    /* every other re-send */
   unsigned int dropped;
   unsigned int zeros;
   unsigned int initials;      /* this seat's broadcasts: first sends of INITIAL */
@@ -173,8 +200,8 @@ main(
   int dl;                     /* the last BA's decision at the seats that decided it, -1 until one has */
   int d;
 
-  if (argc < 4 || argc > 7) {
-    fprintf(stderr, "usage: %s n t loss [maxRounds [starve [coin]]]\n", argv[0]);
+  if (argc < 4 || argc > 8) {
+    fprintf(stderr, "usage: %s n t loss [maxRounds [starve [coin [hold]]]]\n", argv[0]);
     return (1);
   }
   n = atoi(argv[1]);
@@ -182,11 +209,12 @@ main(
   loss = atoi(argv[3]);
   maxRounds = argc >= 5 ? atoi(argv[4]) : 6;
   starve = argc >= 6 ? atoi(argv[5]) : 0;
-  w = argc == 7 ? atoi(argv[6]) : 0;
+  hold = argc == 8 ? atoi(argv[7]) : 0;
+  w = argc >= 7 ? atoi(argv[6]) : 0;
   if (n < 1 || n > 256 || t > 85 || n <= 3 * t || maxRounds < 1
-   || (starve && (!t || starve > n - 2)) || w > 1
+   || (hold && (!t || starve || PATIENCE2 >= ABANDON)) || (starve && (!t || starve > n - 2)) || w > 1
    || (starve && !loss && (n % 2 || starve != n / 2 || maxRounds < 4))) {
-    fprintf(stderr, "n is 1..256 and above 3t, maxRounds at least 1, starve 0 or 1..n-2 with t above 0 (without loss n/2 at n even, maxRounds at least 4), coin 0 or 1\n");
+    fprintf(stderr, "n is 1..256 and above 3t, maxRounds at least 1, starve 0 or 1..n-2 with t above 0 (without loss n/2 at n even, maxRounds at least 4), coin 0 or 1, hold with t above 0 and starve 0, and below 100 with loss or 200 without\n");
     return (1);
   }
   coinValue = w;
@@ -196,6 +224,7 @@ main(
   out = work = 0;
   workTo = 0;
   q = 0;
+  holdLeft = 0;
   abandoned = subsetSeen = entered = 0;
   decided = 0;
   CoinCalls = 0;
@@ -203,7 +232,7 @@ main(
   sz = bkr94acsSz(n - 1, VLEN - 1, maxRounds);
   if (!(a = calloc(n, sizeof (*a))) || !(abandoned = calloc(n, 1))
    || !(subsetSeen = calloc(n, 1)) || !(entered = calloc(n, 1))
-   || !(decided = calloc(n, sizeof (*decided)))) {
+   || !(decided = calloc(n, sizeof (*decided))) || !(holdLeft = calloc(n * n, sizeof (*holdLeft)))) {
     printf("allocation failed\n");
     goto done;
   }
@@ -212,22 +241,23 @@ main(
       printf("allocation failed\n");
       goto done;
     }
-    if (bkr94acsInit(a[i], n - 1, t, VLEN - 1, i, maxRounds, PATIENCE, ABANDON, coin, &coinValue, 0)) {
+    if (bkr94acsInit(a[i], n - 1, t, VLEN - 1, i, maxRounds, PATIENCE, PATIENCE2, ABANDON, coin, &coinValue, hold != 0)) {
       printf("Init refused seat %u\n", i);
       goto done;
     }
   }
-  if (!bkr94acsInit(0, n - 1, t, VLEN - 1, 0, maxRounds, PATIENCE, ABANDON, coin, &coinValue, 0)
-   || !bkr94acsInit(a[0], n - 1, t, VLEN - 1, 0, 0, PATIENCE, ABANDON, coin, &coinValue, 0)
-   || !bkr94acsInit(a[0], n - 1, t, VLEN - 1, 0, maxRounds, ABANDON, ABANDON, coin, &coinValue, 0)
-   || !bkr94acsInit(a[0], n - 1, t, VLEN - 1, 0, maxRounds, PATIENCE, ABANDON, 0, &coinValue, 0)
-   || !bkr94acsInit(a[0], 2, 1, VLEN - 1, 0, maxRounds, PATIENCE, ABANDON, coin, &coinValue, 0)) {
+  if (!bkr94acsInit(0, n - 1, t, VLEN - 1, 0, maxRounds, PATIENCE, PATIENCE2, ABANDON, coin, &coinValue, 0)
+   || !bkr94acsInit(a[0], n - 1, t, VLEN - 1, 0, 0, PATIENCE, PATIENCE2, ABANDON, coin, &coinValue, 0)
+   || !bkr94acsInit(a[0], n - 1, t, VLEN - 1, 0, maxRounds, PATIENCE, ABANDON, ABANDON, coin, &coinValue, 0)
+   || !bkr94acsInit(a[0], n - 1, t, VLEN - 1, 0, maxRounds, ABANDON, PATIENCE, ABANDON, coin, &coinValue, 0)
+   || !bkr94acsInit(a[0], n - 1, t, VLEN - 1, 0, maxRounds, PATIENCE, PATIENCE2, ABANDON, 0, &coinValue, 0)
+   || !bkr94acsInit(a[0], 2, 1, VLEN - 1, 0, maxRounds, PATIENCE, PATIENCE2, ABANDON, coin, &coinValue, 0)) {
     printf("Init accepted a bad argument\n");
     goto done;
   }
   /* an abandon of 0 is none, above any patience */
-  if (bkr94acsInit(a[0], n - 1, t, VLEN - 1, 0, maxRounds, PATIENCE, 0, coin, &coinValue, 0)
-   || bkr94acsInit(a[0], n - 1, t, VLEN - 1, 0, maxRounds, PATIENCE, ABANDON, coin, &coinValue, 0)) {
+  if (bkr94acsInit(a[0], n - 1, t, VLEN - 1, 0, maxRounds, PATIENCE, PATIENCE2, 0, coin, &coinValue, hold != 0)
+   || bkr94acsInit(a[0], n - 1, t, VLEN - 1, 0, maxRounds, PATIENCE, PATIENCE2, ABANDON, coin, &coinValue, hold != 0)) {
     printf("Init refused abandon 0, none\n");
     goto done;
   }
@@ -250,6 +280,7 @@ main(
   sweeps = dropped = zeros = initials = initialRe = 0;
   replies = answers = queued = 0;
   lastSweepSend = 0;
+  heldSends = echoSends = otherSends = 0;
 
   /* every seat broadcasts its value, once: seat p's is p, 'v', p ^ 0x5A */
   for (p = 0; p < n; ++p) {
@@ -295,7 +326,12 @@ qDone:
       p = m->to;
       if (abandoned[p])
         continue;
+      /* the last seat's first (initial, v), lost to every other seat */
+      if (hold && !sweeps && m->kind == BKR94ACS_INITIAL && !m->k && m->from == n - 1)
+        continue;
       nwork = bkr94acsInput(a[p], m->kind, m->ba, m->q, m->k, m->from, m->k ? &m->value : m->v, m->annot, work);
+      if (hold && m->kind == BKR94ACS_INITIAL && !m->k)
+        nwork += bkr94acsInput(a[p], BKR94ACS_BESIDE, m->ba, m->q, 0, m->from, 0, 0, work + nwork);
       memset(workTo, m->from, nwork);
       site = 1;
       goto run;
@@ -308,6 +344,9 @@ arrivalDone:
     for (p = 0; p < n; ++p) {
       if (abandoned[p])
         continue;
+      for (to = 0; to < n; ++to)
+        if (holdLeft[p * n + to])
+          --holdLeft[p * n + to];
       do {
         more = bkr94acsSweep(a[p], out, &nout);
         if (nout > outMax) {
@@ -437,13 +476,23 @@ held:
     printf("loss given and nothing dropped\n");
     goto done;
   }
-  /* without loss every seat says it holds a broadcast within two
-   * sweeps of it, so the INITIAL re-sends stop: at most two a broadcast */
-  if (!loss && !starve && lastSweepSend) {
+  /* without loss and with a hold, the sweeps up to the h'th re-send the
+   * last seat's echo of its own value to every other seat, the h'th its
+   * (initial, v) once to each, and nothing else is re-sent */
+  if (hold && !loss && (heldSends != n - 1 || echoSends != hold * (n - 1) || otherSends || lastSweepSend != hold)) {
+    printf("without loss %u (initial, v)s re-sent, %u echoes of the last value, %u others, the last at sweep %u\n",
+           heldSends, echoSends, otherSends, lastSweepSend);
+    goto done;
+  }
+  if (!loss && !starve && !hold && lastSweepSend) {
     printf("a re-send at sweep %u without loss\n", lastSweepSend);
     goto done;
   }
-  if (!loss && initialRe > 2 * initials) {
+  /* without loss every seat says it holds a broadcast within two
+   * sweeps of it, so the INITIAL re-sends stop: at most two a broadcast.
+   * With a hold every sweep names the late initial until it goes, and
+   * the check above counts what went */
+  if (!loss && !hold && initialRe > 2 * initials) {
     printf("%u INITIAL re-sends for %u broadcasts without loss\n", initialRe, initials);
     goto done;
   }
@@ -454,6 +503,9 @@ held:
   else if (starve)
     printf("n=%u t=%u loss=%u%% starve=%u coin=%u: every seat decided 1 in every BA but the last and the coin in the last, subset with its values, all abandoned, %u sweeps, %lu queued, %lu replies, %lu answers, the last re-send at sweep %u, %lu coin calls\n",
            n, t, loss, starve, coinValue, sweeps, queued, replies, answers, lastSweepSend, CoinCalls);
+  else if (hold)
+    printf("n=%u t=%u loss=%u%% hold=%u: the last seat's first (initial, v) lost, every seat decided 1 in every BA, subset all with its values, all abandoned, %u sweeps, %lu queued, %u dropped, %u (initial, v)s re-sent, the last re-send at sweep %u\n",
+           n, t, loss, hold, sweeps, queued, dropped, heldSends, lastSweepSend);
   else
     printf("n=%u t=%u loss=%u%%: every seat decided 1 in every BA, subset all with its values, all abandoned, %u sweeps, %lu queued, %u dropped, %lu replies, %lu answers, the last re-send at sweep %u\n",
            n, t, loss, sweeps, queued, dropped, replies, answers, lastSweepSend);
@@ -471,6 +523,7 @@ done:
   free(subsetSeen);
   free(entered);
   free(decided);
+  free(holdLeft);
   return (rc);
 
   /* run the actions in work[] at seat p, self by hand-back, return to site */
@@ -579,7 +632,7 @@ run:
         /* the hand-back is an input like any other; it moves only what
          * the instance records of self, so its place in this loop does
          * not matter.  What it returns goes back to self. */
-        if (nwork + outMax > workCap) {
+        if (nwork + 2 * outMax > workCap) {
           printf("seat %u: hand-back cascade too deep\n", p);
           goto done;
         }
@@ -588,10 +641,31 @@ run:
           workTo[nwork] = p;
           work[nwork++] = out[w];
         }
+        if (hold && kind == BKR94ACS_INITIAL && !act.k) {
+          nout = bkr94acsInput(a[p], BKR94ACS_BESIDE, act.ba, act.q, 0, p, 0, 0, out);
+          for (w = 0; w < nout; ++w) {
+            workTo[nwork] = p;
+            work[nwork++] = out[w];
+          }
+        }
         continue;
       }
-      if (site == 2)
+      /* what rides beside is the caller's, and so is the wait for the
+       * seat's word on it */
+      if (hold && kind == BKR94ACS_INITIAL && !act.k) {
+        if (holdLeft[p * n + to])
+          continue;
+        holdLeft[p * n + to] = hold;
+      }
+      if (site == 2) {
         lastSweepSend = sweeps;
+        if (kind == BKR94ACS_INITIAL && !act.k)
+          ++heldSends;
+        else if (kind == BKR94ACS_ECHO && !act.k && p == n - 1 && act.q == p)
+          ++echoSends;
+        else
+          ++otherSends;
+      }
       if (qtail >= qcap && qhead) {
         memmove(q, q + qhead, (qtail - qhead) * sizeof (*q));
         qtail -= qhead;

@@ -196,8 +196,11 @@
 #define BRACHA87_ABANDON     3  /* the instance stops re-sending */
 #define BRACHA87_INITIAL_ALL 4  /* re-send (initial, v), and what rides
                                  * beside it, to every process that is
-                                 * not a bracha87Fig1Holder; never
-                                 * returned once every process is one */
+                                 * not a bracha87Fig1Holder, the caller
+                                 * holding it back from one it has sent
+                                 * them to for as many sweeps as it likes
+                                 * (README.md, BPR); never returned once
+                                 * every process is one */
 #define BRACHA87_ECHO_REPLY  5  /* re-send (echo, v) to the sender of
                                  * the arrival just fed, p */
 #define BRACHA87_READY_REPLY 6  /* re-send (ready, v) to the sender of

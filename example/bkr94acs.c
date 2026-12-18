@@ -28,7 +28,8 @@
  *
  * The message is the seat's value: seat j broadcasts it, padded to a
  * fixed length, and a seat's subset is output with the value of every
- * seat in it accepted there.  Nothing here is sent beside a broadcast.
+ * seat in it accepted there.  Nothing here is sent beside a broadcast,
+ * so the two patiences are one number.
  *
  * Every seat is one bkr94acs seat: it feeds what arrives, sends what
  * its actions name, hands its own messages straight back to itself,
@@ -227,7 +228,7 @@ main(
       fprintf(stderr, "allocation failed\n");
       goto done;
     }
-    if (bkr94acsInit(a[i], n - 1, t, MSGLEN - 1, i, maxRounds, patience, abandon, coin, coinSeed + i, 0)) {
+    if (bkr94acsInit(a[i], n - 1, t, MSGLEN - 1, i, maxRounds, patience, patience, abandon, coin, coinSeed + i, 0)) {
       fprintf(stderr, "Init refused: abandon must be above patience\n");
       goto done;
     }
