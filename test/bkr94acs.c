@@ -39,7 +39,8 @@
  *     holds;
  *   no seat ever enters 0 -- n - t is n, so step 2 never fires;
  *   the coin is never called -- every input is 1;
- *   every seat abandons, and nothing comes after.
+ *   every seat abandons, and nothing comes after;
+ *   no seat wrote past the bytes bkr94acsSz gave it.
  *
  * Above t = 0 with every seat honest the same holds, since the
  * thresholds are met by honest counts alone; a ready that reaches a
@@ -115,6 +116,7 @@
 #define VLEN 3
 #define PATIENCE 1
 #define ABANDON 400
+#define GUARD 64    /* bytes past bkr94acsSz's, no seat's to write */
 /* step 2's: a hold for the re-send and one more for it to be accepted,
  * and two re-sends more where they can be lost */
 #define PATIENCE2 (hold ? (loss ? 4 : 2) * hold : PATIENCE)
@@ -237,10 +239,11 @@ main(
     goto done;
   }
   for (i = 0; i < n; ++i) {
-    if (!(a[i] = calloc(1, sz))) {
+    if (!(a[i] = calloc(1, sz + GUARD))) {
       printf("allocation failed\n");
       goto done;
     }
+    memset((unsigned char *)a[i] + sz, 0xa5, GUARD);
     if (bkr94acsInit(a[i], n - 1, t, VLEN - 1, i, maxRounds, PATIENCE, PATIENCE2, ABANDON, coin, &coinValue, hold != 0)) {
       printf("Init refused seat %u\n", i);
       goto done;
@@ -496,6 +499,13 @@ held:
     printf("%u INITIAL re-sends for %u broadcasts without loss\n", initialRe, initials);
     goto done;
   }
+  /* no seat wrote past the bytes bkr94acsSz gave it */
+  for (i = 0; i < n; ++i)
+    for (j = 0; j < GUARD; ++j)
+      if (((unsigned char *)a[i])[sz + j] != 0xa5) {
+        printf("seat %u wrote past bkr94acsSz's %lu bytes\n", i, sz);
+        goto done;
+      }
   if (starve && loss)
     printf("n=%u t=%u loss=%u%% starve=%u coin=%u: the seats that decided agree, the seats that output agree, all abandoned, %u sweeps, %lu queued, %u dropped, %lu replies, %lu answers, the last re-send at sweep %u, %lu coin calls, the last BA %s\n",
            n, t, loss, starve, coinValue, sweeps, queued, dropped, replies, answers, lastSweepSend, CoinCalls,
