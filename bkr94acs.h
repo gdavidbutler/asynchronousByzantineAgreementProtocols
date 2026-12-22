@@ -37,15 +37,15 @@
  *                      and the witness VALID reads
  *   bracha87Fig3.dtc   each round of a BA: validate, and the turn
  *   bracha87Fig1.dtc   each broadcast of a round: the six rows, the
- *                      caller's wait at step 1, the re-sends; with
- *                      bracha87Fig1Ready.dtc, the replies to an
- *                      arrival's sender
+ *                      caller's wait at step 1, the re-sends, the
+ *                      replies to an arrival's sender, the answer at
+ *                      the accept
  *
- * Five dispatches, one per file, each compiled alone by dtc with its
- * own bridge and run in that order on every event; Figure 1's two run
+ * Four dispatches, one per file, each compiled alone by dtc with its
+ * own bridge and run when an event reaches it; Figure 1's runs
  * inside bracha87Fig1Input, the instance's own library, and the other
  * three are included here.  The names one file produces and the next
- * reads are C locals between them.  Read the five .dtc files for the
+ * reads are C locals between them.  Read the four .dtc files for the
  * rules.  Nothing here waits on a named process, reads absence as
  * information, or keeps time.
  *

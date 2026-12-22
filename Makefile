@@ -7,7 +7,7 @@ clean:
 	rm -f bracha87Fig1.o bkr94acs.o example_bracha87Fig1 example_bkr94acs test_bracha87Fig1 test_shadow test_bkr94acs test_acsShadow
 
 clobber: clean
-	rm -f bracha87Fig1.psu bracha87Fig1Ready.psu bracha87Fig3.psu bracha87Fig4.psu bkr94acs.psu
+	rm -f bracha87Fig1.psu bracha87Fig3.psu bracha87Fig4.psu bkr94acs.psu
 
 # The dispatch snippets are generated: dtc compiles each rule file alone
 # with its bridge to a .psu, and psu.awk translates that to C. The
@@ -17,8 +17,6 @@ clobber: clean
 rules:
 	$(DTC) bracha87Fig1.dtc bracha87Fig1ToC.dtc > bracha87Fig1.psu
 	awk -f psu.awk bracha87Fig1.psu > bracha87Fig1Rules.c
-	$(DTC) bracha87Fig1Ready.dtc bracha87Fig1ReadyToC.dtc > bracha87Fig1Ready.psu
-	awk -v prefix=rd -f psu.awk bracha87Fig1Ready.psu > bracha87Fig1ReadyRules.c
 	$(DTC) bracha87Fig3.dtc bracha87Fig3ToC.dtc > bracha87Fig3.psu
 	awk -v prefix=f3 -f psu.awk bracha87Fig3.psu > bracha87Fig3Rules.c
 	$(DTC) bracha87Fig4.dtc bracha87Fig4ToC.dtc > bracha87Fig4.psu
@@ -26,7 +24,7 @@ rules:
 	$(DTC) bkr94acs.dtc bkr94acsToC.dtc > bkr94acs.psu
 	awk -v prefix=acs -f psu.awk bkr94acs.psu > bkr94acsRules.c
 
-bracha87Fig1.o: bracha87Fig1.c bracha87Fig1.h bracha87Fig1Rules.c bracha87Fig1ReadyRules.c
+bracha87Fig1.o: bracha87Fig1.c bracha87Fig1.h bracha87Fig1Rules.c
 	$(CC) $(CFLAGS) -c bracha87Fig1.c
 
 bkr94acs.o: bkr94acs.c bkr94acs.h bracha87Fig1.h bracha87Fig3Rules.c bracha87Fig4Rules.c bkr94acsRules.c

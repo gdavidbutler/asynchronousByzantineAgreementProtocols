@@ -28,10 +28,9 @@
  * Figure 1, the broadcast primitive, by process p, as a state machine.
  * The figure's steps are rows of bracha87Fig1.dtc, verbatim; the rows
  * that decide when a satisfied step is taken, and what is re-sent, are
- * the caller's and BPR's, in the same file, and BPR's reply and answer
- * rows are in bracha87Fig1Ready.dtc; dtc compiles each file into a
- * dispatch this library runs, the second after the first.  Read the
- * .dtc files for the rules.
+ * the caller's and BPR's, in the same file, BPR's reply and answer rows
+ * among them; dtc compiles the file into the dispatch this library
+ * runs.  Read the .dtc file for the rules.
  *
  * One instance per process per broadcast.  The instance holds what the
  * figure's "wait until the receipt of ... (including messages received
@@ -120,10 +119,10 @@
  * BRACHA87_ANN_RECEIVED on a (ready, v) to each recipient in
  * bracha87Fig1Received, the processes whose (ready, v) carried ACCEPTED
  * here.  It feeds them off each arriving (echo, v) and (ready, v)
- * through bracha87Fig1Input (bracha87Fig1.dtc and bracha87Fig1Ready.dtc,
- * BPR's rows).  The initiator's re-send of (initial, v) goes to each
- * process not recorded as holding it.  The step-1 send goes to all,
- * and the echo is re-sent on a sweep to each
+ * through bracha87Fig1Input (bracha87Fig1.dtc, BPR's rows).
+ * The initiator's re-send of (initial, v) goes to each process not
+ * recorded as holding it.  The step-1 send goes to all, and the echo is
+ * re-sent on a sweep to each
  * bracha87Fig1EchoRecipient: all, until this process accepts.  The
  * step-2 send goes to all, and the ready is re-sent on a sweep to each
  * bracha87Fig1Recipient: the processes not recorded as having

@@ -150,19 +150,13 @@ bracha87Fig1Input(
   unsigned int rd;
   unsigned int nout;
   unsigned int steps;      /* steps taken this call, as action bits */
-  int evaluated;
-  int retryI;
-  int retryE;
-  int retryR;
   /* the dispatch's boundary locals, named as bracha87Fig1ToC.dtc names them */
   int sweep, receivedInitial, ecGtHalfNT, rdGeTPlus1, rdGe2TPlus1;
   int haveEchoed, haveSentReady, haveAccepted, amInitiator, holdSomething;
   int holdingBand, abandonBand, abandoned, owedBand;
   int sendEcho, sendReady, acceptV, takeStep1, takeStep2, takeStep3;
   int abandon, retryInitial, retryEcho, retryReady;
-  /* bracha87Fig1ReadyToC.dtc's, run once after the main dispatch */
-  int readyArrival, carriesReceived, acceptedBefore, replyReady;
-  int acceptedNow, readiedBefore, answerReady;
+  int readyArrival, carriesReceived, acceptedBefore, replyReady, answerReady;
   int initialArrival, holdsBoth, echoedBefore, replyEcho;
 
   if (!f || !out || kind > BRACHA87_SWEEP)
@@ -250,10 +244,8 @@ bracha87Fig1Input(
   /* this sweep counts, up to the abandon count */
   if (kind == BRACHA87_SWEEP && f->sweeps < f->abandon)
     ++f->sweeps;
-  /* the replies and the answer read what this process had done before
-   * this event */
+  /* the replies read what this process had done before this event */
   echoedBefore = (f->flags & BRACHA87_F1_ECHOED) != 0;
-  readiedBefore = (f->flags & BRACHA87_F1_RDSENT) != 0;
   acceptedBefore = (f->flags & BRACHA87_F1_ACCEPTED) != 0;
 
   /* what does not vary by candidate value */
@@ -271,10 +263,13 @@ bracha87Fig1Input(
   abandonBand = f->abandon && f->sweeps >= f->abandon;
   sweep = kind == BRACHA87_SWEEP;
   amInitiator = (f->flags & BRACHA87_F1_INITIATOR) != 0;
+  readyArrival = kind == BRACHA87_READY;
+  carriesReceived = readyArrival && (annot & BRACHA87_ANN_RECEIVED) != 0;
+  initialArrival = kind == BRACHA87_INITIAL || kind == BRACHA87_BESIDE;
+  holdsBoth = (f->flags & (BRACHA87_F1_INITIAL | BRACHA87_F1_BESIDE))
+           == (BRACHA87_F1_INITIAL | BRACHA87_F1_BESIDE);
   nout = 0;
   steps = 0;
-  evaluated = 0;
-  retryI = retryE = retryR = 0;
 
   /*
    * "For some v": the dispatch runs once per distinct value in hand --
@@ -336,7 +331,6 @@ next:
   (void) sendEcho;
   (void) sendReady;
   (void) acceptV;
-  evaluated = 1;
   if (takeStep1) {
     f->flags |= BRACHA87_F1_ECHOED;
     memcpy(ECHOED(f), v, vLen);
@@ -352,30 +346,17 @@ next:
     memcpy(ACCEPTED(f), v, vLen);
     steps |= 1 << BRACHA87_ACCEPT;
   }
+  /* kept as the steps are: a later candidate's run says no */
+  if (answerReady)
+    steps |= 1 << BRACHA87_READY_ANSWER;
   if (abandon) {
     f->flags |= BRACHA87_F1_ABANDONED;
     steps |= 1 << BRACHA87_ABANDON;
   }
-  /* the re-sends are the last evaluation's: it saw every step applied */
-  retryI = retryInitial;
-  retryE = retryEcho;
-  retryR = retryReady;
 skip:
   ++cand;
   goto next;
 done:
-  /* the ready's reply: a (ready, v) arriving without RECEIVED, once
-   * this process has an accept to carry; and at the accept, the answer
-   * to the readies held */
-  readyArrival = kind == BRACHA87_READY;
-  carriesReceived = readyArrival && (annot & BRACHA87_ANN_RECEIVED) != 0;
-  acceptedNow = (steps & (1 << BRACHA87_ACCEPT)) != 0;
-  /* and the echo's: p's (initial, v) or BESIDE, at a process holding
-   * both that had echoed before it came */
-  initialArrival = kind == BRACHA87_INITIAL || kind == BRACHA87_BESIDE;
-  holdsBoth = (f->flags & (BRACHA87_F1_INITIAL | BRACHA87_F1_BESIDE))
-           == (BRACHA87_F1_INITIAL | BRACHA87_F1_BESIDE);
-#include "bracha87Fig1ReadyRules.c"
   if (steps & (1 << BRACHA87_ECHO_ALL))
     out[nout++] = BRACHA87_ECHO_ALL;
   if (steps & (1 << BRACHA87_READY_ALL))
@@ -385,22 +366,22 @@ done:
   if (steps & (1 << BRACHA87_ABANDON))
     out[nout++] = BRACHA87_ABANDON;
   /* the replies, to the sender of this arrival, and the answer to the
-   * readies held; each reply row reads a step taken before the event,
-   * the answer's row one taken before it and one taken on it */
+   * readies held; the replies' rows read nothing that varies by
+   * candidate, so any evaluation's will do */
   if (replyEcho)
     out[nout++] = BRACHA87_ECHO_REPLY;
   if (replyReady)
     out[nout++] = BRACHA87_READY_REPLY;
-  if (answerReady)
+  if (steps & (1 << BRACHA87_READY_ANSWER))
     out[nout++] = BRACHA87_READY_ANSWER;
-  if (evaluated) {
-    if (retryI)
-      out[nout++] = BRACHA87_INITIAL_ALL;
-    if (retryE && !(steps & (1 << BRACHA87_ECHO_ALL)))
-      out[nout++] = BRACHA87_ECHO_ALL;
-    if (retryR && !(steps & (1 << BRACHA87_READY_ALL)))
-      out[nout++] = BRACHA87_READY_ALL;
-  }
+  /* the re-sends are the last evaluation's: it saw every step applied,
+   * and at least one candidate is always evaluated */
+  if (retryInitial)
+    out[nout++] = BRACHA87_INITIAL_ALL;
+  if (retryEcho && !(steps & (1 << BRACHA87_ECHO_ALL)))
+    out[nout++] = BRACHA87_ECHO_ALL;
+  if (retryReady && !(steps & (1 << BRACHA87_READY_ALL)))
+    out[nout++] = BRACHA87_READY_ALL;
   return (nout);
 }
 

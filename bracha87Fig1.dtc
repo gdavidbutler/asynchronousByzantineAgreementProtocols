@@ -3,7 +3,9 @@
 #
 # Figure 1 -- the broadcast primitive, by process p, as a state machine.
 #
-# One run of these tables per event.  Two events: the arrival of a
+# One run of these tables per event for each value v in hand, or one
+# with none in hand, the steps of a run applied before the next.  Two
+# events: the arrival of a
 # message of this broadcast, and a sweep of the caller's retry.  The
 # state between runs is what earlier runs output and the caller
 # applied -- "have echoed", "have sent ready", "have accepted",
@@ -24,15 +26,19 @@
 #                         (SRC84.txt) applied to the figure's sends.
 #                         The replies an arrival returns to its sender,
 #                         and the answer at the accept to the senders
-#                         of the readies held, are BPR's too, in
-#                         bracha87Fig1Ready.dtc, compiled alone and run
-#                         after this dispatch
+#                         of the readies held, are BPR's too
 #
 # The chain is one-directional: paper -> caller -> BPR.  A caller row
 # reads a paper output; a paper row of a later step reads the caller's
 # "take" of the earlier step, because a step reads the state its
 # predecessor LEFT (Section 2.1: "including those received at previous
 # steps"; step 2's "I have echoed" is the echo step 1 just sent).
+#
+# "have" and "had" are two states.  "have echoed" and "have accepted"
+# are the state this run found, which a run for an earlier value on the
+# same event may have changed; "had echoed" and "had accepted" are the
+# state the event found.  The replies read "had": with "have", the
+# event that takes a step on one value would draw a reply on the next.
 #
 # Inputs (state, when the event is processed; v is the broadcast value):
 #   "event"                          { arrival, sweep }
@@ -77,11 +83,27 @@
 #   "processes owed (ready, v)"      { none, some }
 #                                    a process is owed it until recorded
 #                                    as having accepted
+#   "the arrival is (ready, v)"      { yes, no }
+#                                    of any value, not this run's alone
+#   "carries RECEIVED"               { yes, no }
+#                                    the (ready, v) carries its sender's
+#                                    RECEIVED; no on any other event
+#   "had accepted"                   { yes, no }
+#   "the arrival is (initial, v) or BESIDE"  { yes, no }
+#                                    from p, as the C has checked; of
+#                                    any value, not this run's alone
+#   "holds both"                     { yes, no }
+#                                    (initial, v) and BESIDE from p,
+#                                    after this event
+#   "had echoed"                     { yes, no }
 #
 # Outputs:
 #   paper:   "send (echo, v)"  "send (ready, v)"  "accept v"
 #   caller:  "take step 1"  "take step 2"  "take step 3"  "abandon"
 #   BPR:     "retry (initial, v)"  "retry (echo, v)"  "retry (ready, v)"
+#            "re-send (ready, v) to the sender"
+#            "re-send (ready, v) to the processes whose (ready, v) is held"
+#            "re-send (echo, v) to p"
 #
 # The caller applies: take step 1 -> send (echo, v) to all, have echoed;
 # take step 2 -> send (ready, v) to all, have sent ready; take step 3 ->
@@ -103,8 +125,7 @@
 # An arriving (echo, v) or (ready, v) is recorded as the figure's from
 # its sender and, carrying HOLDING, as its sender holding the initial;
 # a (ready, v) carrying ACCEPTED as its sender having accepted; what a
-# (ready, v)'s RECEIVED says is read by the row in
-# bracha87Fig1Ready.dtc.
+# (ready, v)'s RECEIVED says is read by the ready's reply, below.
 
 # ===== the paper's rows =====
 
@@ -217,7 +238,7 @@ no,arrival,,,
 # correct process holding the caller's something through steps 1 and 2
 # without an echo).  Past that, p's re-send of its (initial, v) is p's
 # word that it has not heard this process's HOLDING, and the echo that
-# carries it is replied to p on that arrival (bracha87Fig1Ready.dtc).
+# carries it is replied to p on that arrival (the echo's reply, below).
 @"retry (echo, v)","event","have echoed","accepted","live"
 yes,sweep,yes,no,yes
 no,sweep,yes,yes,
@@ -234,8 +255,7 @@ no,arrival,,,
 # A process that has accepted and lacks this process's accept says so
 # on its own (ready, v), by the RECEIVED it does not carry, and is
 # replied to on that arrival, or answered at this process's accept
-# where the ready came before it (bracha87Fig1Ready.dtc), not on a
-# sweep.
+# where the ready came before it (both below), not on a sweep.
 # Once every process is recorded, none is owed and the re-send retires
 # -- quiescence, where abandon otherwise carries the tail.
 # Under loss that is reachable, not guaranteed: a process that never
@@ -248,3 +268,74 @@ no,sweep,yes,yes,none
 no,sweep,yes,no,
 no,sweep,no,,
 no,arrival,,,
+
+# The ready's reply.  A (ready, v) arriving without RECEIVED is its
+# sender's word that it does not hold this process's accept.  Once this
+# process has an accept to carry, it replies to that arrival: its
+# (ready, v), re-sent to the sender, carrying ACCEPTED, and RECEIVED
+# where the sender's own accept is recorded here.  A (ready, v) carrying
+# RECEIVED draws no reply, so an exchange ends in two: the reply to an
+# unmarked arrival carries ACCEPTED, so the sender's reply to that, made
+# only where it lacked RECEIVED and the sender has accepted, carries
+# RECEIVED.  A lost reply, or a lost answer (the next table), is replied
+# to again on its target's next unmarked re-send, which is the loss
+# recovery: an unmarked re-send is a duplicate (ready, v), and these
+# rows run on duplicates.  The arrival that fires the accept draws no
+# reply: the answer reaches its sender with every sender of a ready
+# held, or, where step 2 is taken on the same event, the send to all
+# does.
+#
+# The reply is one message, to the sender of the arrival that asked
+# for it, on that arrival: no record outlives the event, and nothing
+# waits for this process's next sweep.  A forged unmarked (ready, v)
+# costs this process one marked (ready, v) per forged arrival, sent
+# back to the forger: one message out for one in, at the forger's
+# rate, and no record of what is owed a correct process changes.  A
+# caller that bounds its egress chooses the order in which it serves
+# replies, answers and re-sends.
+@"re-send (ready, v) to the sender","the arrival is (ready, v)","carries RECEIVED","had accepted"
+yes,yes,no,yes
+no,yes,no,no
+no,yes,yes,
+no,no,,
+
+# The answer at the accept.  A (ready, v) that arrived before this
+# process accepted was its sender's word as much as one after: no
+# correct process's ready can carry RECEIVED before this process has an
+# accept for it to hold.  Before the accept there was nothing to carry,
+# and the figure's step 3 sends nothing, so the word is answered when
+# the answer exists: on the event that takes step 3, this process's
+# (ready, v), re-sent to each process whose (ready, v) it holds, self
+# among them, carrying ACCEPTED, and RECEIVED where that process's
+# accept is recorded here.  The (ready, v) held is the record of who
+# asked, kept by the figure already; nothing new is recorded.  Without
+# it, a sender whose ready came early is replied to only after its own
+# next re-send, on a sweep: a re-send of a ready that was never lost.
+# Where step 2 is taken on the same event, its send to all carries
+# ACCEPTED already, and there is nothing to answer.  "have sent ready"
+# says which: a count that enables step 2 has it taken on the event that
+# raised it there, and an event raises the count of one value alone, so
+# steps 2 and 3 taken on one event are taken in one run.  Each held sender is
+# answered once, at the accept, and after that replied to by the table
+# above: one message out for each ready in, as there.
+@"re-send (ready, v) to the processes whose (ready, v) is held","take step 3","have sent ready"
+yes,yes,yes
+no,yes,no
+no,no,
+
+# The echo's reply.  HOLDING rides the echo and the ready, and both
+# retire: the echo at this process's accept, the ready once the
+# ACCEPTED exchange is done.  A process that comes to hold p's
+# (initial, v) and BESIDE only after that has nothing left to carry
+# its word, and p re-sends to it until abandon.  So p's (initial, v)
+# or BESIDE arriving at a process that holds both and had echoed
+# before it came is p's word that it has not heard, and is replied to:
+# this process's (echo, v), re-sent to p, carrying HOLDING.  The
+# arrival that completes the holding, or fires the echo, is not that
+# word: the echo it fires carries HOLDING itself.  The same shape as
+# the ready's reply: the message that asks is the one that was sent.
+@"re-send (echo, v) to p","the arrival is (initial, v) or BESIDE","holds both","had echoed"
+yes,yes,yes,yes
+no,yes,yes,no
+no,yes,no,
+no,no,,
